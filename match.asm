@@ -63,27 +63,120 @@
 segment .text
         global  _line_matches
 
+; Jump to the supplied failure label when the byte in the register is a
+; word byte. Letters, digits, and underscore are the complete word set.
+%macro WORD_BYTE_JUMPS 2
+        cmp     %1, 'A'
+        jb      %%lower
+        cmp     %1, 'Z'
+        jbe     %2
+%%lower:
+        cmp     %1, 'a'
+        jb      %%digit
+        cmp     %1, 'z'
+        jbe     %2
+%%digit:
+        cmp     %1, '0'
+        jb      %%underscore
+        cmp     %1, '9'
+        jbe     %2
+%%underscore:
+        cmp     %1, '_'
+        je      %2
+%endmacro
+
 _line_matches:
-        enter   0,0
+        enter   12,0                    ; start, last valid start, line base
         pusha
 
-        ;
-        ; TODO: search.
-        ;
-        ; The loop the manual describes:
-        ;
-        ;   for start = 0 to linelen - patlen:
-        ;       compare patlen bytes at line+start against pat
-        ;       if equal: check word boundaries if whole
-        ;                 return 1 if they pass
-        ;   return 0
-        ;
-        ; The fast path (fold == 0) uses repe cmpsb. The folding path
-        ; compares a byte at a time, folding both sides in a register.
-        ; Both need cld first.
-        ;
+        cld                             ; cmpsb advances both comparison pointers
+        mov     eax, [ebp+12]
+        sub     eax, [ebp+20]           ; signed bound: linelen - patlen
+        jl      .no_match               ; also rejects an over-long pattern
+        mov     [ebp-8], eax
+        mov     eax, [ebp+8]
+        mov     [ebp-12], eax           ; preserve the line base across cmpsb
+        mov     dword [ebp-4], 0        ; first candidate start
 
+.candidate:
+        mov     ebx, [ebp-4]
+        cmp     ebx, [ebp-8]
+        jg      .no_match
+        cmp     dword [ebp+24], 0       ; nonzero selects the folding path
+        jne     .fold_compare_setup
+
+        ; For an empty pattern, test establishes ZF=1 before zero-count
+        ; repe cmpsb, which otherwise leaves the previous ZF untouched.
+        mov     esi, [ebp-12]
+        add     esi, ebx
+        mov     edi, [ebp+16]
+        mov     ecx, [ebp+20]
+        test    ecx, ecx
+        repe    cmpsb
+        jne     .next_candidate
+        jmp     .candidate_equal
+
+.fold_compare_setup:
+        mov     esi, [ebp-12]
+        add     esi, ebx
+        mov     edi, [ebp+16]
+        mov     ecx, [ebp+20]
+        test    ecx, ecx
+        jz      .candidate_equal        ; do not read for an empty pattern
+
+.fold_compare:
+        mov     al, [esi]
+        mov     dl, [edi]
+        cmp     al, 'A'
+        jb      .line_folded
+        cmp     al, 'Z'
+        ja      .line_folded
+        add     al, 32
+.line_folded:
+        cmp     dl, 'A'
+        jb      .pattern_folded
+        cmp     dl, 'Z'
+        ja      .pattern_folded
+        add     dl, 32
+.pattern_folded:
+        cmp     al, dl
+        jne     .next_candidate
+        inc     esi
+        inc     edi
+        dec     ecx
+        jnz     .fold_compare
+
+.candidate_equal:
+        cmp     dword [ebp+28], 0       ; boundary check is shared by both paths
+        je      .matched
+        mov     ebx, [ebp-4]
+        test    ebx, ebx
+        jz      .check_after
+        mov     esi, [ebp-12]
+        mov     al, [esi+ebx-1]
+        WORD_BYTE_JUMPS al, .next_candidate
+
+.check_after:
+        mov     edx, [ebp-4]
+        add     edx, [ebp+20]           ; byte immediately after this match
+        cmp     edx, [ebp+12]
+        je      .matched                ; line end is a word boundary
+        mov     esi, [ebp-12]
+        mov     al, [esi+edx]
+        WORD_BYTE_JUMPS al, .next_candidate
+
+.matched:
+        mov     eax, 1
+        jmp     .return
+
+.next_candidate:
+        inc     dword [ebp-4]           ; a failed boundary keeps searching
+        jmp     .candidate
+
+.no_match:
+        xor     eax, eax
+.return:
+        mov     [esp+28], eax
         popa
-        mov     eax, 0
         leave
         ret

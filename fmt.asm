@@ -63,15 +63,33 @@ _int_to_dec:
         enter   0,0
         pusha
 
-        ;
-        ; TODO: convert.
-        ;
-        ; The loop above is the manual's. Your job is to make it write
-        ; into out (which is [ebp+12]) and return the digit count in eax.
-        ; The pop loop writes one byte per digit to out[0..count-1].
-        ;
+        mov     eax, [ebp+8]            ; current quotient
+        mov     esi, [ebp+12]           ; output pointer
+        mov     ebx, 10
+        xor     ecx, ecx                ; number of digits on the stack
 
+.digits:
+        xor     edx, edx                ; div uses edx:eax as its dividend
+        div     ebx
+        add     dl, '0'
+        push    edx                     ; remainders reverse the digit order
+        inc     ecx
+        test    eax, eax
+        jnz     .digits                 ; bottom test makes zero emit "0"
+
+.write_digits:
+        pop     edx
+        mov     [esi], dl
+        inc     esi
+        dec     ecx
+        jnz     .write_digits
+
+        ; popa restores the caller's eax too; replace its saved slot with
+        ; the byte count returned by this routine.
+        mov     eax, [ebp+12]
+        mov     edx, esi
+        sub     edx, eax
+        mov     [esp+28], edx
         popa
-        mov     eax, 0
         leave
         ret
