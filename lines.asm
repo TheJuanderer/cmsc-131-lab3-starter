@@ -46,27 +46,65 @@ segment .text
         global  _index_lines
 
 _index_lines:
-        enter   0,0
+        enter   8,0                     ; locals: current line start, count
         pusha
 
-        ;
-        ; TODO: build the index.
-        ;
-        ; Walk buf looking for newline bytes (0x0A). Each newline closes
-        ; the line that ended before it. The tricky cases:
-        ;
-        ;   * If the file does not end with a newline, the bytes after the
-        ;     last newline still form a line. The last entry has no
-        ;     newline and must still be indexed.
-        ;   * An empty file produces zero lines, not one empty line.
-        ;
-        ; Watch the max capacity too. out holds max entries. A file of len
-        ; bytes has at most len lines, when every byte is a newline, so the
-        ; caller's max is always big enough. The routine must still stop
-        ; writing at max.
-        ;
+        mov     dword [ebp-4], 0        ; first byte of the current line
+        mov     dword [ebp-8], 0        ; entries written
+        mov     ecx, 0                  ; byte offset being scanned
 
+        cmp     dword [ebp+12], 0       ; empty buffer has no lines
+        jle     .done
+        cmp     dword [ebp+20], 0       ; zero capacity writes nothing
+        jle     .done
+
+.scan:
+        cmp     ecx, [ebp+12]
+        jge     .tail
+        mov     esi, [ebp+8]
+        cmp     byte [esi+ecx], 10
+        jne     .next_byte
+
+        ; A newline closes [start, ecx), so its length excludes the LF.
+        mov     eax, [ebp-8]
+        cmp     eax, [ebp+20]
+        jge     .done
+        mov     edi, [ebp+16]
+        mov     edx, [ebp-4]
+        mov     [edi+eax*8], edx
+        mov     edx, ecx
+        sub     edx, [ebp-4]
+        mov     [edi+eax*8+4], edx
+        inc     eax
+        mov     [ebp-8], eax
+        lea     eax, [ecx+1]
+        mov     [ebp-4], eax
+
+.next_byte:
+        inc     ecx
+        jmp     .scan
+
+.tail:
+        ; Only a nonempty unterminated tail is a final line. A trailing LF
+        ; already closed the last line and must not add an extra entry.
+        mov     eax, [ebp-4]
+        cmp     eax, [ebp+12]
+        jge     .done
+        mov     eax, [ebp-8]
+        cmp     eax, [ebp+20]
+        jge     .done
+        mov     edi, [ebp+16]
+        mov     edx, [ebp-4]
+        mov     [edi+eax*8], edx
+        mov     edx, [ebp+12]
+        sub     edx, [ebp-4]
+        mov     [edi+eax*8+4], edx
+        inc     eax
+        mov     [ebp-8], eax
+
+.done:
+        mov     eax, [ebp-8]
+        mov     [esp+28], eax
         popa
-        mov     eax, 0
         leave
         ret
