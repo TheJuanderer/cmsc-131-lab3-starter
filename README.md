@@ -81,14 +81,31 @@ Keep each part short. Update it when the plan changes.
 
 ### Problem analysis
 
-The five flags and what each one does. What the oracle is, and what
-agreement with it means for a line that matches inside a longer word.
+The tool implements five flags: `-n` prefixes selected lines with their
+1-based line number, `-c` prints only the selected-line count, `-v` selects
+nonmatching lines, `-i` ignores ASCII letter case, and `-w` requires a whole
+word match. The oracle is `grep -F` under the C locale. Agreement means the
+same output bytes for the same arguments; a literal substring inside a
+longer word matches unless `-w` is enabled.
 
 ### Solution architecture
 
-How the four routines split the work. How the line index is built from
-one buffer, how the flag table dispatches, and which registers each
-routine uses.
+`parse_args` recognizes grouped flags with `scasb` over the `ncviw` table
+and records the two positional arguments. `index_lines` scans the file
+buffer once and stores each line's byte offset and length, excluding its
+newline. The driver calls `line_matches` for each indexed line; it uses
+`repe cmpsb` for exact byte comparisons, a register-only folding loop for
+`-i`, and one shared boundary check for `-w`. `int_to_dec` divides by ten,
+pushes remainders, and pops them into the output in forward order.
+
+The assembly routines preserve `ebx`, `esi`, `edi`, and `ebp`; each routine
+sets `cld` before using a string instruction. In matching, `esi` and `edi`
+are the candidate and pattern pointers, while `ecx` is the comparison count.
+The line index uses `ecx` as its byte offset. The formatter uses `eax` for
+the quotient, `edx` for the remainder, `ebx` for ten, and `esi` for the
+output pointer. The parser uses `ebx` for the argument index, `esi` for the
+current token, `edi` for the flag table, and `ecx` for the `scasb` count and
+bit index.
 
 `args.asm`
 ```javascript
@@ -124,10 +141,10 @@ who owns it.
 
 | Week | Goal | Owner |
 |---|---|---|
-| 1 | Args & lines|Brent|
-| 2 | match|Jared|
-| 3 | fmt|JM|
-| 4 | Defense | |
+| 1 | Args and lines | Brent |
+| 2 | Matching | Jared |
+| 3 | Formatting and flags | JM |
+| 4 | Defense | All members |
 
 ## Subsystem Ownership
 
@@ -137,9 +154,9 @@ share one. The commit history must agree with this table.
 
 | Subsystem | Owner |
 |---|---|
-| Buffering and lines (`lines.asm`) | |
-| Matching (`match.asm`) | |
-| Formatting and flags (`fmt.asm`, `args.asm`, the tests you add) | |
+| Buffering and lines (`lines.asm`) | Brent |
+| Matching (`match.asm`) | Jared |
+| Formatting and flags (`fmt.asm`, `args.asm`, the tests you add) | JM |
 
 ## Quirks and Issues
 
@@ -150,8 +167,11 @@ did about it.
 
 ### Known issues
 
-- 
+- None known within the specified fixed-string grep subset.
 
 ### Quirks
 
-- 
+- With `-c -v` and an empty pattern, GNU grep prints no output; adding `-w`
+  makes it print the ordinary count. The driver handles this special case
+  before calling the formatter because an empty pattern matches every line
+  without `-w`, but matches no whole word with `-w`.
