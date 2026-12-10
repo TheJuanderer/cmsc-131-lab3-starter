@@ -90,6 +90,33 @@ How the four routines split the work. How the line index is built from
 one buffer, how the flag table dispatches, and which registers each
 routine uses.
 
+`args.asm`
+```javascript
+ Stack frame (after enter 0,0 and pusha), addresses grow upward:
+
+       [ebp+16]   out   (struct args *)
+       [ebp+12]   argv  (char **)
+       [ebp+8]    argc  (int)
+       [ebp+4]    return address
+       [ebp]      saved ebp
+       [ebp-4]    saved eax  \
+       [ebp-8]    saved ecx   |
+       [ebp-12]   saved edx   |  pusha block (32 bytes)
+       [ebp-16]   saved ebx   |  esp points at saved edi
+       [ebp-20]   saved esp   |  => saved eax is at [esp+28]
+       [ebp-24]   saved ebp   |
+       [ebp-28]   saved esi   |
+       [ebp-32]   saved edi  /   <- esp
+
+ Register roles inside the routine:
+       ebx  index of the current argv token (starts at 1, skips argv[0])
+       edx  pointer to the out struct
+       esi  pointer to the current byte of the token being read
+       edi  pointer into flag_table (scasb works through edi)
+       ecx  scasb counter / shift count
+       al   the flag character being looked up
+```
+
 ### Timeline
 
 One line per week. Name the subsystem each week finishes and the member
@@ -97,9 +124,9 @@ who owns it.
 
 | Week | Goal | Owner |
 |---|---|---|
-| 1 | | |
-| 2 | | |
-| 3 | | |
+| 1 | Args & lines|Brent|
+| 2 | match|Jared|
+| 3 | fmt|JM|
 | 4 | Defense | |
 
 ## Subsystem Ownership
